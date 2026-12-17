@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalog, listMods, nexusId, publishedLists } from "../src/lists.ts";
-import { publishedMods, uploads } from "../src/nexus.ts";
-import { interiors, main, membership, optional } from "./fixtures.ts";
+import { catalog, listMods, modLink, publishedLists } from "../src/lists.ts";
 
 const grid = `
     <a href="/lists/draft/">Unlisted</a>
@@ -43,7 +41,8 @@ test("the public grid determines membership and merges repeated mods across list
     assert.deepEqual([...mods.values()], [{
         gameDomain: "morrowind",
         modId: 52237,
-        lists: ["First", "Director's Cut"],
+        url,
+        title: "Nexus mod #52237",
     }]);
 });
 
@@ -62,8 +61,10 @@ test("a broken page or a failed list never yields a partial catalog", async t =>
 });
 
 test("only explicit Nexus mod URLs contribute IDs, never file IDs, text or lookalike domains", () => {
-    assert.deepEqual(nexusId("http://nexusmods.com/Morrowind/mods/52237/?tab=files#x"),
-        { gameDomain: "morrowind", modId: 52237 });
+    const link = "http://nexusmods.com/Morrowind/mods/52237/?tab=files#x";
+    assert.deepEqual(modLink(link, "Example"), {
+        gameDomain: "morrowind", modId: 52237, title: "Example", url: link,
+    });
 
     for (const bad of [
         "https://www.nexusmods.com.fake.example/morrowind/mods/52237",
@@ -72,59 +73,14 @@ test("only explicit Nexus mod URLs contribute IDs, never file IDs, text or looka
         "https://www.nexusmods.com/morrowind/mods/0",
         url + "oops", url + "/files/50", "file:///morrowind/mods/52237", null,
     ]) {
-        assert.equal(nexusId(bad), undefined);
+        assert.equal(modLink(bad), undefined);
     }
 
     const mods = listMods([
         { ...step, url: "https://example.org", description: url },
         { ...step, url: null, dl_url: url + "?file_id=77" },
-        { ...step, url: "", download_info: [{ direct_download: url.replace("morrowind", "skyrim") }] },
+        { ...step, url: url.replace("morrowind", "skyrim") },
+        { ...step, url: "", download_info: [{ direct_download: url.replace("52237", "25") }] },
     ], "First");
     assert.deepEqual([...mods.keys()], ["morrowind/52237", "skyrim/52237"]);
-});
-
-test("Nexus lookups request at most 50 mods and exclude hidden and unrelated results", async t => {
-    const listed = membership(...Array.from({ length: 51 }, (_, i) => ({ ...interiors, modId: i + 1 })));
-    const sizes: number[] = [];
-
-    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-        const { ids, count } = JSON.parse(String(init.body)).variables;
-        assert.equal(count, ids.length);
-        sizes.push(count);
-
-        const nodes = ids.map(({ modId }: { modId: number }) => ({
-            modId,
-            gameId: 100,
-            game: { domainName: "morrowind" },
-            name: "Listed mod",
-            status: modId === 3 ? "hidden" : "published",
-            updatedAt: "2026-01-01T01:00:00Z",
-        }));
-        nodes.push({ ...nodes[0], modId: 97 }, { ...nodes[0], game: { domainName: "skyrim" } });
-
-        return Response.json({ data: { legacyModsByDomain: { nodes } } });
-    });
-
-    const mods = await publishedMods(listed);
-    assert.deepEqual(sizes, [50, 1]);
-    assert.equal(mods.length, 50);
-    assert.ok(mods.every(mod => mod.modId !== 3 && mod.modId <= 51 && mod.gameDomain === "morrowind"));
-});
-
-test("file queries keep active uploads in date order and reject mismatched IDs or partial GraphQL results", async t => {
-    const identity = { game: { domainName: "morrowind" }, modId: interiors.modId };
-    const retired = ["OLD_VERSION", "REMOVED", "ARCHIVED"].map(category => ({ ...main, category }));
-    const modFiles = [main, ...retired, optional].map(file => ({ ...file, ...identity }));
-
-    const responses = [
-        { data: { modFiles } },
-        { data: { modFiles: [{ ...identity, ...main, modId: 99 }] } },
-        { data: { modFiles: [] }, errors: [{ message: "partial failure" }] },
-    ];
-    t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
-
-    const files = await uploads(interiors);
-    assert.deepEqual(files.map(file => file.fileId), [optional.fileId, main.fileId]);
-    await assert.rejects(uploads(interiors), /wrong mod/);
-    await assert.rejects(uploads(interiors), /partial failure/);
 });

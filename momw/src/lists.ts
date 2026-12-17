@@ -1,5 +1,4 @@
 import { DomUtils, parseDocument } from "htmlparser2";
-import { request } from "./http.ts";
 
 const site = "https://modding-openmw.com";
 const excluded = new Set([
@@ -14,8 +13,9 @@ export interface ModId {
     modId: number;
 }
 
-export interface ListedMod extends ModId {
-    lists: string[];
+export interface ModLink extends ModId {
+    title: string;
+    url: string;
 }
 
 export function modKey(mod: ModId): string {
@@ -47,7 +47,7 @@ export function publishedLists(html: string): Map<string, string> {
     return lists;
 }
 
-export function nexusId(link: unknown): ModId | undefined {
+export function modLink(link: unknown, title?: string | null): ModLink | undefined {
     if (typeof link !== "string" || !URL.canParse(link)) return;
 
     const url = new URL(link);
@@ -60,27 +60,22 @@ export function nexusId(link: unknown): ModId | undefined {
     const modId = Number(match?.[2]);
     if (!gameDomain || !Number.isSafeInteger(modId)) return;
 
-    return { gameDomain, modId };
+    return { gameDomain, modId, url: link, title: title?.trim() || `Nexus mod #${modId}` };
 }
 
-export function listMods(steps: unknown, list: string): Map<string, ModId> {
+export function listMods(steps: unknown, list: string): Map<string, ModLink> {
     if (!Array.isArray(steps) || !steps.length) {
         throw new Error(`Empty or invalid mod list for ${list}`);
     }
 
-    const mods = new Map<string, ModId>();
+    const mods = new Map<string, ModLink>();
     for (const step of steps) {
-        if (!step || typeof step !== "object" || !("url" in step) || !Array.isArray(step.download_info)) {
+        if (!step || typeof step !== "object" || !("url" in step)) {
             throw new Error(`Invalid mod entry in ${list}`);
         }
 
-        // nexus_file_id identifies an archive, not the mod it belongs to.
-        const links = [step.url, step.dl_url, ...step.download_info.map(
-            (archive: { direct_download?: string }) => archive.direct_download,
-        )];
-
-        for (const link of links) {
-            const mod = nexusId(link);
+        for (const link of [step.url, step.dl_url]) {
+            const mod = modLink(link, step.name);
             if (mod) mods.set(modKey(mod), mod);
         }
     }
@@ -88,20 +83,27 @@ export function listMods(steps: unknown, list: string): Map<string, ModId> {
     return mods;
 }
 
+async function getPage(path: string) {
+    const response = await fetch(site + path, {
+        headers: { "User-Agent": "MOMW-Discord-Feed/1.0" },
+        redirect: "error",
+        signal: AbortSignal.timeout(30_000),
+    });
+
+    if (!response.ok) throw new Error(`MOMW ${path} returned HTTP ${response.status}`);
+    return response;
+}
+
 export async function catalog() {
-    const page = await request(`${site}/lists/`);
+    const page = await getPage("/lists/");
     const lists = publishedLists(await page.text());
-    const mods = new Map<string, ListedMod>();
+    const mods = new Map<string, ModLink>();
 
     for (const [slug, name] of lists) {
-        const response = await request(`${site}/api/lists/${slug}`);
+        const response = await getPage(`/api/lists/${slug}`);
         const entries = listMods(await response.json(), name);
 
-        for (const [key, id] of entries) {
-            const mod = mods.get(key) ?? { ...id, lists: [] };
-            mod.lists.push(name);
-            mods.set(key, mod);
-        }
+        for (const [key, mod] of entries) mods.set(key, mod);
     }
 
     if (!mods.size) throw new Error("MOMW returned no Nexus mods");

@@ -7,9 +7,8 @@ import {
 } from "discord.js";
 import { catalog } from "./lists.ts";
 import { controls, message } from "./message.ts";
-import { publishedMods, uploads } from "./nexus.ts";
 import { createPoll, pollSeconds } from "./poll.ts";
-import { reviewFile } from "./reviews.ts";
+import { reviewPost } from "./reviews.ts";
 import { notices, sender, sourceLink, type Source } from "./source.ts";
 import { Store } from "./store.ts";
 
@@ -23,19 +22,11 @@ async function preview() {
     const { lists, mods: listed } = await catalog();
     console.log(`${lists.size} published lists, ${listed.size} Nexus mods.`);
 
-    const sampleMods = new Map([...listed].slice(0, 5));
-    const mods = await publishedMods(sampleMods);
+    const mod = listed.values().next().value;
+    if (!mod) throw new Error("No listed mod to preview");
 
-    for (const mod of mods) {
-        const file = (await uploads(mod)).at(-1);
-        if (!file) continue;
-
-        const sample = message({ mod, file, newMod: false }, "preview");
-        console.log(JSON.stringify({ embeds: sample.embeds, components: sample.components }, null, 2));
-        return;
-    }
-
-    throw new Error("The sample mods have no files to preview");
+    const sample = message({ ...mod, sourceMessageId: "preview" }, "preview");
+    console.log(JSON.stringify({ embeds: sample.embeds, components: sample.components }, null, 2));
 }
 
 async function textChannel(client: Client<true>, id: string, guildId: string, purpose: string) {
@@ -91,7 +82,7 @@ async function runFeed(client: Client<true>, channel: TextChannel | NewsChannel,
 
         activeEdits++;
         try {
-            await reviewFile(store, channelId, botId, click);
+            await reviewPost(store, channelId, botId, click);
         } catch (error) {
             report("Could not display a review. Saved edits will retry.", error);
         } finally {
@@ -99,8 +90,8 @@ async function runFeed(client: Client<true>, channel: TextChannel | NewsChannel,
         }
     });
 
-    const poll = createPoll(store, source, async release => {
-        const posted = await channel.send(message(release, channelId));
+    const poll = createPoll(store, source, async notice => {
+        const posted = await channel.send(message(notice, channelId));
         return posted.id;
     });
 
@@ -122,7 +113,7 @@ async function runFeed(client: Client<true>, channel: TextChannel | NewsChannel,
         try {
             const { baseline, posted } = await poll(Math.floor(start / 1000));
             if (baseline) console.log("Initial scan complete. No posts sent.");
-            else if (posted) console.log(`Posted ${posted} files.`);
+            else if (posted) console.log(`Posted ${posted} mod links.`);
         } catch (error) {
             report("Feed poll failed. The next poll will retry.", error);
         }

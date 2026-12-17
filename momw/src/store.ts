@@ -3,7 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 export interface Snapshot {
     source: string;
     lastId: string;
-    listedSince: Record<string, number>;
 }
 
 export type Review = {
@@ -43,12 +42,13 @@ export class Store {
         write.run(JSON.stringify(snapshot));
     }
 
-    posted(fileKey: string): boolean {
-        return Boolean(this.db.prepare("SELECT 1 FROM posts WHERE fileKey = ?").get(fileKey));
+    // Keep the existing database column so earlier review buttons still work.
+    posted(noticeKey: string): boolean {
+        return Boolean(this.db.prepare("SELECT 1 FROM posts WHERE fileKey = ?").get(noticeKey));
     }
 
-    record(fileKey: string, messageId: string) {
-        this.db.prepare("INSERT INTO posts (fileKey, messageId) VALUES (?, ?)").run(fileKey, messageId);
+    record(noticeKey: string, messageId: string) {
+        this.db.prepare("INSERT INTO posts (fileKey, messageId) VALUES (?, ?)").run(noticeKey, messageId);
     }
 
     toggle(messageId: string, revision: number, userId: string): Review | undefined {

@@ -9,7 +9,7 @@ type Click = Pick<ButtonInteraction, "customId" | "channelId" | "guildId"> & {
     reply: (options: { content: string; flags: MessageFlags.Ephemeral }) => Promise<unknown>;
 };
 
-export async function reviewFile(store: Store, channelId: string, botId: string, click: Click) {
+export async function reviewPost(store: Store, channelId: string, botId: string, click: Click) {
     if (!click.guildId || click.channelId !== channelId || click.user.bot) return;
     if (click.message.author.id !== botId || !click.customId.startsWith(reviewPrefix)) return;
 
@@ -25,7 +25,7 @@ export async function reviewFile(store: Store, channelId: string, botId: string,
         return;
     }
 
-    // The edit only replaces the controls and the reviewer line. The file embed stays intact.
+    // The edit only replaces the controls and the reviewer line. The linked title stays intact.
     await click.update(controls(review));
     store.synced(review);
 }

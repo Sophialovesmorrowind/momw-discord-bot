@@ -1,85 +1,43 @@
-import { modKey, type ListedMod } from "./lists.ts";
-import { publishedMods, uploads, type Mod, type Upload } from "./nexus.ts";
-import { readUpdates, type Notice, type Source } from "./source.ts";
-import type { Snapshot, Store } from "./store.ts";
-
-export interface Release {
-    mod: Mod;
-    file: Upload;
-    newMod: boolean;
-}
-
-export function fileKey({ mod, file }: Release): string {
-    return `${modKey(mod)}/${file.fileId}`;
-}
-
-function matches(change: Notice, file: Upload, listedSince: number) {
-    if (change.fileId !== undefined) return file.fileId === change.fileId;
-
-    // The game feed usually carries only the latest upload's timestamp. One release
-    // can contain several files, and another release may already exist at poll time.
-    if (file.date === change.uploadTime) return true;
-    return file.date <= change.postedAt && (change.newMod || file.date >= listedSince);
-}
+import { modKey, type ModLink } from "./lists.ts";
+import { noticeKey, readUpdates, type Notice, type Source } from "./source.ts";
+import type { Store } from "./store.ts";
 
 interface Poll {
     store: Store;
-    listed: Map<string, ListedMod>;
+    listed: Map<string, ModLink>;
     source: Source;
-    now: number;
-    send: (release: Release) => Promise<string>;
+    send: (notice: Notice) => Promise<string>;
 }
 
-export async function announce({ store, listed, source, now, send }: Poll) {
+export async function announce({ store, listed, source, send }: Poll) {
     const origin = `${source.channelId}/${source.senderId}`;
     const saved = store.snapshot();
-    const previous = saved?.source === origin ? saved : undefined;
-    const listedSince: Snapshot["listedSince"] = {};
 
-    for (const key of listed.keys()) {
-        listedSince[key] = previous?.listedSince[key] ?? now;
-    }
-
-    if (!previous) {
+    if (saved?.source !== origin) {
         const [latest] = await source.read({ limit: 1 });
         if (!latest || latest.channelId !== source.channelId) {
             throw new Error("Cannot read the latest Nexus post. Check Read Message History.");
         }
 
-        store.save({ source: origin, lastId: latest.id, listedSince });
+        store.save({ source: origin, lastId: latest.id });
         return { baseline: true, posted: 0 };
     }
 
-    const { changes, newest } = await readUpdates(source, previous.lastId);
-    const relevant = new Map<string, ListedMod>();
-
-    for (const key of changes.keys()) {
-        const mod = listed.get(key);
-        if (mod) relevant.set(key, mod);
-    }
-
+    const { changes, newest } = await readUpdates(source, saved.lastId);
     let posted = 0;
-    for (const mod of await publishedMods(relevant)) {
-        const key = modKey(mod);
-        const notices = changes.get(key)!;
-        const files = await uploads(mod);
 
-        for (const file of files) {
-            const notice = notices.find(change => matches(change, file, listedSince[key]!));
-            if (!notice) continue;
+    for (const notice of changes) {
+        if (!listed.has(modKey(notice))) continue;
 
-            const release = { mod, file, newMod: notice.newMod };
-            const id = fileKey(release);
-            if (store.posted(id)) continue;
+        const key = noticeKey(notice);
+        if (store.posted(key)) continue;
 
-            const messageId = await send(release);
-            store.record(id, messageId);
-            posted++;
-        }
+        const messageId = await send(notice);
+        store.record(key, messageId);
+        posted++;
     }
 
-    // A failed lookup or send keeps the cursor behind the whole batch. Receipts
-    // for successful posts suppress duplicates on the next attempt.
-    store.save({ source: origin, lastId: newest, listedSince });
+    // Only advance past a batch after all sends succeed. Saved receipts cover partial retries.
+    store.save({ source: origin, lastId: newest });
     return { baseline: false, posted };
 }

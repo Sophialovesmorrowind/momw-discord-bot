@@ -1,17 +1,17 @@
-# MOMW file reviews
+# MOMW mod links
 
-The feed reads new posts from one Nexus Mods Discord channel every five minutes.
-It checks each mod against the published [MOMW lists](https://modding-openmw.com/lists/).
-When several lists use the same mod, the feed names them all in one post per file.
+The bot checks the Nexus Mods Discord feed every five minutes. When an
+announcement links to a mod on a [published MOMW list](https://modding-openmw.com/lists/),
+it posts a clickable title with the original Nexus URL and a review button.
 
-Click the title to open the file on Nexus. Click **☐ Mark as checked** to show
-your Discord name above the post. Anyone in the review channel can use
-**☑ Checked · Reopen** to clear the check. A new file starts unchecked.
+Click **☐ Mark as checked** to show your Discord name above the link.
+Anyone in the review channel can use **☑ Checked · Reopen** to clear the
+check. A later announcement for the same mod starts unchecked.
 
 ## Setup
 
 Use Node.js 24.13 or later. From the repository root, enter `momw/` before
-running npm. The preview reads public MOMW and Nexus data without connecting
+running npm. The preview uses a sample link from MOMW without connecting
 to Discord or writing to the review database.
 
 ```sh
@@ -55,16 +55,17 @@ names from the public page. It skips WIP lists, Morrowind PBR and the retired
 One Day Morrowind Modernization list. If a refresh fails, the next poll
 retries before sending new posts.
 
-The source channel determines which updates reach the feed. Adding a mod
-to a list alone won't create a post. For matching updates, the feed asks Nexus
-for active files. It skips old versions, archived files and removed files.
-An explicit file link selects that file. A mod-level update can cover several
-uploads, each with its own button.
+The bot matches links by game and mod ID. If an announcement mentions
+several listed mods, each gets its own link. A mod appears once per
+announcement even if several lists use it.
 
-Keep `data/` when moving the bot. The SQLite database holds the last message
-ID, when each mod joined the feed, delivery receipts and current reviewer IDs.
-It stores no Discord message text. The repository ignores `.env`, `data/`
-and the local `creds/` directory.
+Maintainers decide what changed and whether a list needs an update.
+The bot never queries the Nexus API, inspects uploads or compares versions.
+
+Keep `data/` when moving the bot. The SQLite database holds the last source
+message ID, delivery receipts and current reviewer IDs. It stores no Discord
+message text. The repository ignores `.env`, `data/` and the local `creds/`
+directory.
 
 ## Local checks
 

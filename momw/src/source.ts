@@ -1,9 +1,8 @@
-import { modKey, nexusId, type ModId } from "./lists.ts";
+import { modKey, modLink, type ModLink } from "./lists.ts";
 
 interface FeedEmbed {
     url: string | null;
-    author: { name: string } | null;
-    timestamp: string | null;
+    title: string | null;
     fields: readonly { name: string; value: string }[];
 }
 
@@ -12,15 +11,15 @@ export interface FeedPost {
     channelId: string;
     webhookId: string | null;
     author: { id: string; bot: boolean };
-    createdTimestamp: number;
     embeds: readonly FeedEmbed[];
 }
 
-export interface Notice extends ModId {
-    fileId?: number;
-    newMod: boolean;
-    uploadTime?: number;
-    postedAt: number;
+export interface Notice extends ModLink {
+    sourceMessageId: string;
+}
+
+export function noticeKey(notice: Notice): string {
+    return `discord/${notice.sourceMessageId}/${modKey(notice)}`;
 }
 
 export type ReadPage = (options: { limit: number; after?: string; before?: string }) => Promise<FeedPost[]>;
@@ -40,45 +39,20 @@ export function sender(post: FeedPost) {
     if (post.author.bot) return `bot/${post.author.id}`;
 }
 
-// Game subscriptions put the mod URL on the title. Individual subscriptions use fields.
-// Never parse a description or changelog, which can mention arbitrary other mods.
-function notice(embed: FeedEmbed, postedAt: number): Notice | undefined {
-    const links = [embed.url];
-    for (const field of embed.fields) {
-        if (field.name !== "Direct Download" && field.name !== "Nexus Mods") continue;
-        const target = field.value.match(/\]\((https?:\/\/[^\s)]+)\)/)?.[1];
-        if (target) links.push(target);
-    }
-
-    for (const link of links) {
-        const mod = nexusId(link);
-        if (!mod || !link) continue;
-
-        const params = new URL(link).searchParams;
-        const id = params.get("file_id");
-        if (id !== null && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) continue;
-
-        const timestamp = Date.parse(embed.timestamp ?? "");
-        return {
-            ...mod,
-            fileId: id ? Number(id) : undefined,
-            newMod: embed.author?.name.startsWith("New Mod Upload") ?? false,
-            uploadTime: Number.isFinite(timestamp) ? Math.floor(timestamp / 1000) : undefined,
-            postedAt,
-        };
-    }
-}
-
+// Only use the title link or the official mod page field. Changelogs can link unrelated mods.
 export function notices(post: FeedPost): Notice[] {
-    const postedAt = Math.floor(post.createdTimestamp / 1000);
-    const matches: Notice[] = [];
-
+    const matches = new Map<string, Notice>();
     for (const embed of post.embeds) {
-        const match = notice(embed, postedAt);
-        if (match) matches.push(match);
+        const page = embed.fields.find(field => field.name === "Nexus Mods");
+        const target = page?.value.match(/\]\((https?:\/\/[^\s)]+)\)/)?.[1];
+        const mod = modLink(embed.url, embed.title) ?? modLink(target, embed.title);
+        if (!mod) continue;
+
+        const key = modKey(mod);
+        if (!matches.has(key)) matches.set(key, { ...mod, sourceMessageId: post.id });
     }
 
-    return matches;
+    return [...matches.values()];
 }
 
 export interface Source {
@@ -88,7 +62,7 @@ export interface Source {
 }
 
 export async function readUpdates(source: Source, lastId: string) {
-    const changes = new Map<string, Notice[]>();
+    const changes: Notice[] = [];
     let newest = lastId;
     let before: string | undefined;
 
@@ -106,18 +80,20 @@ export async function readUpdates(source: Source, lastId: string) {
             if (BigInt(post.id) > BigInt(newest)) newest = post.id;
             if (sender(post) !== source.senderId) continue;
 
-            for (const change of notices(post)) {
-                const key = modKey(change);
-                const group = changes.get(key) ?? [];
-                group.push(change);
-                changes.set(key, group);
-            }
+            changes.push(...notices(post));
         }
 
         if (page.length < 100 || BigInt(oldest) <= BigInt(lastId)) break;
         if (before && BigInt(oldest) >= BigInt(before)) throw new Error("Discord history did not advance");
         before = oldest;
     }
+
+    // Discord serves history newest first. Keep each source message's embed order.
+    changes.sort((a, b) => {
+        const left = BigInt(a.sourceMessageId);
+        const right = BigInt(b.sourceMessageId);
+        return left < right ? -1 : left > right ? 1 : 0;
+    });
 
     return { changes, newest };
 }

@@ -1,13 +1,13 @@
-import { announce, type Release } from "./feed.ts";
-import { catalog, type ListedMod } from "./lists.ts";
-import type { Source } from "./source.ts";
+import { announce } from "./feed.ts";
+import { catalog, type ModLink } from "./lists.ts";
+import type { Notice, Source } from "./source.ts";
 import type { Store } from "./store.ts";
 
 export const pollSeconds = 5 * 60;
 const refreshSeconds = 60 * 60;
 
-export function createPoll(store: Store, source: Source, send: (release: Release) => Promise<string>) {
-    let listed: Map<string, ListedMod> | undefined;
+export function createPoll(store: Store, source: Source, send: (notice: Notice) => Promise<string>) {
+    let listed: Map<string, ModLink> | undefined;
     let refreshAt = 0;
 
     return async (now: number) => {
@@ -20,6 +20,6 @@ export function createPoll(store: Store, source: Source, send: (release: Release
             refreshAt = now + refreshSeconds;
         }
 
-        return announce({ store, listed, source, now, send });
+        return announce({ store, listed, source, send });
     };
 }
