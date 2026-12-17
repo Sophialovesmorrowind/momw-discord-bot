@@ -1,4 +1,14 @@
-# discord-bot
+# Modding-OpenMW Discord feed
+
+The [MOMW feed](momw/README.md) reads an existing Nexus Mods channel and posts
+matching files in a private review channel. Anyone there can mark a file as
+checked or reopen it. [Set up the feed](momw/README.md#setup) from the
+`momw/` directory.
+
+This fork keeps the [upstream Nexus Mods bot](https://github.com/Nexus-Mods/discord-bot)
+and its documentation below. The MOMW feed runs independently.
+
+## Upstream Discord bot
 Nexus Mods Discord Bot
 
 Writen by: Pickysaurus (Nexus Mods)

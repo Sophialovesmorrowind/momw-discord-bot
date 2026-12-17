@@ -34,6 +34,7 @@ _ReSharper*/
 # package cut would have been silently untracked. Left as a comment rather than
 # deleted, because "why is there no NuGet ignore" is a question someone will ask.
 *.env
+/creds/
 data/
 dist/
 tsconfig.tsbuildinfo

@@ -29,6 +29,8 @@ _ReSharper*/
 [Tt]est[Rr]esult*
 .vs/
 *.env
+creds/
+momw/
 data/
 dist/
 **/dist/
