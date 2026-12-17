@@ -24,7 +24,8 @@ npm run preview
    On the **Bot** tab, enable [Message Content Intent](https://docs.discord.com/developers/events/gateway#message-content-intent)
    so the feed can read Nexus embeds. Leave **Interactions Endpoint URL** blank.
    The bot receives button clicks through the Discord Gateway.
-2. Install the bot on the server. Use two text channels on that server.
+2. [Install the bot on the server](https://docs.discord.com/developers/quick-start/getting-started#install-to-server)
+   using the app's install link. Use two text channels on that server.
    In the Nexus channel, give it **View Channel** and **Read Message History**.
    In the review channel, give it **View Channel**, **Send Messages** and **Embed Links**.
    Limit access to the review channel to people who can mark files checked.

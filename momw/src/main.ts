@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-    ChannelType, Client, Events, GatewayIntentBits, PermissionFlagsBits,
+    ChannelType, Client, DiscordAPIError, Events, GatewayIntentBits, PermissionFlagsBits,
     type NewsChannel, type TextChannel,
 } from "discord.js";
 import { catalog } from "./lists.ts";
@@ -38,17 +38,27 @@ async function preview() {
     throw new Error("The sample mods have no files to preview");
 }
 
-async function openSource(client: Client<true>, destination: string, guildId: string): Promise<Source> {
-    const link = sourceLink(process.env.NEXUS_SOURCE_MESSAGE_URL?.trim() ?? "", destination);
-    if (link.guildId !== guildId) throw new Error("Choose source and review channels on the same server");
+async function textChannel(client: Client<true>, id: string, guildId: string, purpose: string) {
+    try {
+        const channel = await client.channels.fetch(id);
+        if (channel?.type !== ChannelType.GuildText && channel?.type !== ChannelType.GuildAnnouncement) {
+            throw new Error(`Choose a server text or announcement channel for the ${purpose} feed`);
+        }
 
-    const channel = await client.channels.fetch(link.channelId);
-    if (channel?.type !== ChannelType.GuildText && channel?.type !== ChannelType.GuildAnnouncement) {
-        throw new Error("Choose a server text channel for the Nexus feed");
+        if (channel.guildId !== guildId) throw new Error("Choose both channels on the same server");
+        return channel;
+    } catch (error) {
+        if (error instanceof DiscordAPIError && error.status === 403) {
+            throw new Error(`Give the bot View Channel access in the ${purpose} channel and its category`);
+        }
+        throw error;
     }
+}
 
+async function openSource(client: Client<true>, link: ReturnType<typeof sourceLink>): Promise<Source> {
+    const channel = await textChannel(client, link.channelId, link.guildId, "Nexus");
     const { ViewChannel, ReadMessageHistory } = PermissionFlagsBits;
-    if (channel.guildId !== guildId || !channel.permissionsFor(client.user)?.has([ViewChannel, ReadMessageHistory])) {
+    if (!channel.permissionsFor(client.user)?.has([ViewChannel, ReadMessageHistory])) {
         throw new Error("The bot needs View Channel and Read Message History in the Nexus channel");
     }
 
@@ -129,6 +139,8 @@ async function connect(checkOnly: boolean) {
         throw new Error("Set DISCORD_TOKEN and a numeric DISCORD_CHANNEL_ID in momw/.env");
     }
 
+    const link = sourceLink(process.env.NEXUS_SOURCE_MESSAGE_URL?.trim() ?? "", channelId);
+
     // Fetch the chosen channel over REST without subscribing to server-wide message events.
     const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.MessageContent] });
     client.on(Events.Error, error => report("Discord connection error.", error));
@@ -137,18 +149,18 @@ async function connect(checkOnly: boolean) {
         await Promise.all([once(client, Events.ClientReady), client.login(token)]);
         if (!client.isReady()) throw new Error("Discord disconnected during startup");
 
-        const channel = await client.channels.fetch(channelId);
-        if (channel?.type !== ChannelType.GuildText && channel?.type !== ChannelType.GuildAnnouncement) {
-            throw new Error("Choose a Discord server text or announcement channel");
+        if (!client.guilds.cache.has(link.guildId)) {
+            throw new Error("Install this bot on the server that owns the Nexus source message");
         }
 
+        const channel = await textChannel(client, channelId, link.guildId, "review");
         const { ViewChannel, SendMessages, EmbedLinks } = PermissionFlagsBits;
         if (!channel.permissionsFor(client.user)?.has([ViewChannel, SendMessages, EmbedLinks])) {
             throw new Error("The bot needs View Channel, Send Messages and Embed Links in that channel");
         }
 
         console.log(`${client.user.username} can post to #${channel.name}.`);
-        const source = await openSource(client, channelId, channel.guildId);
+        const source = await openSource(client, link);
         if (checkOnly) return;
 
         await runFeed(client, channel, source);
